@@ -1,0 +1,84 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verify-refresh
+  labels: {local-resource: job}
+  generateName: verify-refresh-
+spec:
+  activeDeadlineSeconds: 180
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - name: sql
+          configMap: {name: lending-smoke-sql}
+      containers:
+        - name: verify
+          image: clickhouse/clickhouse-server:26.11.17.11
+          env:
+            - name: WRITER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: sql-writer, key: password}
+            - name: READER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: sql-reader, key: password}
+          volumeMounts:
+            - {name: sql, mountPath: /scenario, readOnly: true}
+          command:
+            - bash
+            - -euc
+            - |
+              new_id() { cat /proc/sys/kernel/random/uuid; }
+              loan=$(new_id)
+              ids=(--param_loan="$loan" --param_application="$(new_id)" --param_borrower="$(new_id)"
+                   --param_receipt="$(new_id)" --param_reversal="$(new_id)")
+              ingest() {
+                CLICKHOUSE_PASSWORD="$WRITER_PASSWORD" clickhouse-client --host clickhouse-writer --user ingest "${ids[@]}" "$@"
+              }
+              read_loan() {
+                CLICKHOUSE_PASSWORD="$READER_PASSWORD" clickhouse-client --host "$reader" --user analytics --param_loan="$loan" "$@"
+              }
+              check_position() {
+                read_loan --param_cutoff="$1" --param_outstanding="$2" --param_cash="$3" \
+                  --param_unapplied="$4" --param_due="$5" --param_dpd="$6" --queries-file /scenario/check-position.sql
+              }
+
+              ingest --queries-file /scenario/loan-scenario.sql
+              ingest --queries-file /scenario/loan-scenario.sql
+              start=$SECONDS
+              for (( index=0; index<READER_COUNT; index++ )); do
+                reader="chi-reader-local-0-$index"
+                read_loan --query "SELECT throwIf(getSetting('readonly') != 1
+                  OR getSetting('max_execution_time') != 900
+                  OR getSetting('max_memory_usage') != 536870912, 'Unexpected analytics profile')" >/dev/null
+                while true; do
+                  original=$(check_position '2026-02-15 23:59:59' 850 200 5 260 14)
+                  reversed=$(check_position '2026-02-20 23:59:59' 1000 0 0 445 14)
+                  amended=$(check_position '2026-02-21 23:59:59' 1000 0 0 0 0)
+                  if [[ $original$reversed$amended == 111 ]]; then break; fi
+                  if (( SECONDS-start >= 90 )); then
+                    echo "$reader: loan $loan did not reconcile: original=$original reversal=$reversed amendment=$amended" >&2
+                    exit 1
+                  fi
+                  sleep 1
+                done
+                echo "$reader reconciled loan $loan at three reporting cutoffs after $((SECONDS-start))s"
+
+                if result=$(read_loan --query "INSERT INTO lending.funded_loans SELECT * FROM lending.funded_loans LIMIT 0" 2>&1); then
+                  echo "Reader unexpectedly accepted an insert" >&2
+                  exit 1
+                fi
+                case "$result" in
+                  *READONLY*|*ACCESS_DENIED*) echo "Reader SQL INSERT denied" ;;
+                  *) echo "$result" >&2; exit 1 ;;
+                esac
+              done
+              reader=clickhouse-reader
+              if [[ $(check_position '2026-02-21 23:59:59' 1000 0 0 0 0) != 1 ]]; then
+                echo "Reporting Service returned an unexpected loan balance" >&2
+                exit 1
+              fi
+              echo "Reporting Service reconciled loan $loan"

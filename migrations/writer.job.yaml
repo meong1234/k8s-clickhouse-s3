@@ -1,0 +1,63 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: goose-writer
+  generateName: goose-writer-
+  labels: {local-resource: writer-job}
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - name: shared-migrations
+          configMap: {name: goose-migrations}
+        - name: writer-migrations
+          configMap: {name: goose-writer-migrations}
+
+      initContainers:
+        - name: writer
+          image: ghcr.io/pressly/goose:v3.30.2
+          args: ["-dir", "/migrations/shared", "-table", "lending_schema_version", "up"]
+          env:
+            - name: MIGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: sql-bootstrap, key: password}
+            - name: GOOSE_DRIVER
+              value: clickhouse
+            - name: GOOSE_DBSTRING
+              value: "clickhouse://bootstrap:$(MIGRATION_PASSWORD)@clickhouse-writer:9000/default"
+            - name: REFRESH_INTERVAL
+              value: "0"
+            - name: APP_USER
+              value: ingest
+            - name: APP_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef: {name: sql-writer, key: password_sha256_hex}
+            - name: APP_READONLY
+              value: "0"
+            - name: APP_PRIVILEGE
+              value: INSERT
+          volumeMounts:
+            - {name: shared-migrations, mountPath: /migrations/shared, readOnly: true}
+
+      containers:
+        - name: writer-triggers
+          image: ghcr.io/pressly/goose:v3.30.2
+          args: ["-dir", "/migrations/writer", "-table", "lending_writer_version", "up"]
+          env:
+            - name: MIGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: sql-bootstrap, key: password}
+            - name: CLOSE_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef: {name: sql-close, key: password_sha256_hex}
+            - name: GOOSE_DRIVER
+              value: clickhouse
+            - name: GOOSE_DBSTRING
+              value: "clickhouse://bootstrap:$(MIGRATION_PASSWORD)@clickhouse-writer:9000/default"
+          volumeMounts:
+            - {name: writer-migrations, mountPath: /migrations/writer, readOnly: true}

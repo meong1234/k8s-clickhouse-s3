@@ -1,0 +1,60 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: verify-reader-access-
+spec:
+  ttlSecondsAfterFinished: 300
+  activeDeadlineSeconds: 90
+  backoffLimit: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      initContainers:
+        - name: seed-delete-probe
+          image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+          envFrom:
+            - secretRef: {name: s3-writer}
+          command:
+            - sh
+            - -ec
+            - |
+              export MC_CONFIG_DIR=/tmp/mc
+              mc alias set silo http://objectstore:9000 "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" --api S3v4
+              printf 'permission check\n' | mc pipe silo/clickhouse/data/_swmr_probes/delete-check
+      containers:
+        - name: mc
+          image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+          envFrom:
+            - secretRef:
+                name: s3-reader
+          command:
+            - sh
+            - -ec
+            - |
+              export MC_CONFIG_DIR=/tmp/mc
+              mc alias set silo http://objectstore:9000 "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" --api S3v4
+              mc ls silo/clickhouse/data/ >/dev/null
+              if result=$(echo probe | mc pipe --json "silo/clickhouse/data/probe-$HOSTNAME" 2>&1); then
+                echo "Reader unexpectedly uploaded an object" >&2
+                exit 1
+              fi
+              case "$result" in
+                *AccessDenied*|*"Access Denied"*|*"Insufficient permissions to access this path"*"http://objectstore:9000/clickhouse/data/probe-$HOSTNAME"*) echo "Reader S3 PUT denied" ;;
+                *) echo "$result" >&2; exit 1 ;;
+              esac
+              contents=$(mc cat silo/clickhouse/data/_swmr_probes/delete-check)
+              if [ "$contents" != 'permission check' ]; then
+                echo "Unexpected contents in the seeded object" >&2
+                exit 1
+              fi
+              echo "Reader S3 GET verified"
+              # mc checks that the key exists before issuing DeleteObject.
+              if result=$(mc rm --json --force silo/clickhouse/data/_swmr_probes/delete-check 2>&1); then
+                echo "Reader unexpectedly authorized to delete an object" >&2
+                exit 1
+              fi
+              case "$result" in
+                *AccessDenied*|*"Access Denied"*|*"Insufficient permissions to access this path"*) echo "Reader S3 DELETE denied" ;;
+                *) echo "$result" >&2; exit 1 ;;
+              esac

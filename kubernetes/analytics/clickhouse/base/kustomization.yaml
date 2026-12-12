@@ -1,0 +1,4 @@
+resources:
+  - service-accounts.yaml
+  - writer.yaml
+  - reader.yaml

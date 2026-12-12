@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: goose-readers
+  generateName: goose-readers-
+  labels: {local-resource: reader-job}
+spec:
+  completionMode: Indexed
+  completions: 2
+  parallelism: 2
+  activeDeadlineSeconds: 600
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - name: shared-migrations
+          configMap: {name: goose-migrations}
+      containers:
+        - name: reader
+          image: ghcr.io/pressly/goose:v3.30.2
+          args: ["-dir", "/migrations/shared", "-table", "lending_schema_version", "up"]
+          env:
+            - name: MIGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: sql-bootstrap-reader, key: password}
+            - name: GOOSE_DRIVER
+              value: clickhouse
+            - name: READER_INDEX
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['batch.kubernetes.io/job-completion-index']
+            - name: GOOSE_DBSTRING
+              value: "clickhouse://bootstrap:$(MIGRATION_PASSWORD)@chi-reader-local-0-$(READER_INDEX):9000/default"
+            - name: REFRESH_INTERVAL
+              value: "5"
+            - name: APP_USER
+              value: analytics
+            - name: APP_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef: {name: sql-reader, key: password_sha256_hex}
+            - name: APP_READONLY
+              value: "1"
+            - name: APP_PRIVILEGE
+              value: SELECT
+          volumeMounts:
+            - {name: shared-migrations, mountPath: /migrations/shared, readOnly: true}

@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: clickhouse
+resources:
+  - writer.job.yaml
+  - readers.job.yaml
+
+generatorOptions:
+  labels:
+    local-resource: migrations
+
+configMapGenerator:
+  - name: goose-migrations
+    files:
+      - sql/shared/00001_lending_baseline.sql
+      - sql/shared/00002_financial_facts.sql
+      - sql/shared/00003_close_snapshots.sql
+      - sql/shared/00004_swmr_health.sql
+
+  - name: goose-writer-migrations
+    files:
+      - sql/writer/00001_movement_triggers.sql
+      - sql/writer/00002_swmr_heartbeat.sql

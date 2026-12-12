@@ -1,0 +1,10 @@
+namespace: clickhouse
+resources:
+  - verify-refresh.job.yaml
+configMapGenerator:
+  - name: lending-smoke-sql
+    options:
+      labels: {local-resource: smoke-sql}
+    files:
+      - loan-scenario.sql
+      - check-position.sql

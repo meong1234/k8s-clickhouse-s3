@@ -1,0 +1,3 @@
+- op: add
+  path: /spec/configuration/settings/storage_configuration~1disks~1shared_s3~1endpoint
+  value: http://objectstore.clickhouse.svc.cluster.local:9000/clickhouse/data/

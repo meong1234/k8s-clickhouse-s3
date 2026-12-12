@@ -1,0 +1,7 @@
+namespace: clickhouse
+resources: [job.yaml]
+configMapGenerator:
+  - name: close-sql
+    options:
+      labels: {local-resource: close-sql}
+    files: [build.sql]

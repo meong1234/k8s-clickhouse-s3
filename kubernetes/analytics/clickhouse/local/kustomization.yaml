@@ -1,0 +1,29 @@
+namespace: clickhouse
+resources:
+  - ../base
+patches:
+  - target:
+      group: clickhouse.altinity.com
+      version: v1
+      kind: ClickHouseInstallation
+    path: storage-endpoint.patch.yaml
+  - target:
+      group: clickhouse.altinity.com
+      version: v1
+      kind: ClickHouseInstallation
+      name: writer
+    patch: |-
+      - op: add
+        path: /spec/templates/podTemplates/0/spec/containers/0/envFrom
+        value:
+          - secretRef: {name: s3-writer}
+  - target:
+      group: clickhouse.altinity.com
+      version: v1
+      kind: ClickHouseInstallation
+      name: reader
+    patch: |-
+      - op: add
+        path: /spec/templates/podTemplates/0/spec/containers/0/envFrom
+        value:
+          - secretRef: {name: s3-reader}

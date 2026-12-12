@@ -1,0 +1,18 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: objectstore
+  labels:
+    app: objectstore
+spec:
+  type: ClusterIP
+  selector:
+    app: objectstore
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: 9000
+    - name: console
+      port: 9001
+      targetPort: 9001

@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: provision-bucket-
+spec:
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: mc
+          image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+          envFrom:
+            - secretRef:
+                name: objectstore-credentials
+          env:
+            - name: WRITER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: s3-writer, key: AWS_SECRET_ACCESS_KEY}
+            - name: READER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: s3-reader, key: AWS_SECRET_ACCESS_KEY}
+          command:
+            - sh
+            - -ec
+            - |
+              export MC_CONFIG_DIR=/tmp/mc
+              mc alias set silo http://objectstore:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+              mc mb --ignore-existing silo/clickhouse
+              for role in writer reader; do
+                actions='"s3:GetObject"'
+                password=$READER_PASSWORD
+                if [ "$role" = writer ]; then
+                  actions='"s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"'
+                  password=$WRITER_PASSWORD
+                fi
+                cat > /tmp/policy.json <<POLICY
+              {"Version":"2012-10-17","Statement":[
+                {"Effect":"Allow","Action":["s3:GetBucketLocation"],"Resource":"arn:aws:s3:::clickhouse"},
+                {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":"arn:aws:s3:::clickhouse","Condition":{"StringLike":{"s3:prefix":["data","data/*"]}}},
+                {"Effect":"Allow","Action":[$actions],"Resource":"arn:aws:s3:::clickhouse/data/*"}]}
+              POLICY
+                mc admin user add silo "$role" "$password"
+                mc admin policy create silo "$role" /tmp/policy.json
+                mc admin policy attach silo "$role" --user "$role"
+              done

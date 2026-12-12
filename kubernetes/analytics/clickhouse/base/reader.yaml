@@ -1,0 +1,113 @@
+apiVersion: clickhouse.altinity.com/v1
+kind: ClickHouseInstallation
+metadata:
+  name: reader
+  labels:
+    clickhouse-role: reader
+spec:
+  defaults:
+    templates:
+      serviceTemplate: endpoint
+      podTemplate: server
+      dataVolumeClaimTemplate: local-data
+  configuration:
+    clusters:
+      - name: local
+        schemaPolicy: {replica: None, shard: None}
+        layout: {shardsCount: 1, replicasCount: 2}
+    users:
+      bootstrap/password:
+        valueFrom:
+          secretKeyRef: {name: sql-bootstrap-reader, key: password}
+      bootstrap/networks/ip: "::/0"
+      bootstrap/access_management: "1"
+    settings:
+      timezone: UTC
+      merge_tree/storage_policy: default
+      max_server_memory_usage_to_ram_ratio: "0.80"
+      prometheus/endpoint: /metrics
+      prometheus/port: "9363"
+      prometheus/metrics: "true"
+      prometheus/events: "true"
+      prometheus/asynchronous_metrics: "true"
+      storage_configuration/disks/shared_s3/type: s3_plain_rewritable
+      storage_configuration/disks/shared_s3/region: us-east-1
+      storage_configuration/disks/shared_s3/use_environment_credentials: "1"
+      storage_configuration/disks/shared_s3/enable_hard_links: "1"
+      storage_configuration/disks/shared_s3/metadata_snapshot_enabled: "1"
+      storage_configuration/disks/shared_s3/readonly: "1"
+      storage_configuration/disks/shared_s3/skip_access_check: "1"
+      # Keep S3 read-only at the object-storage layer so the cache can wrap it.
+      storage_configuration/disks/shared_s3_cache/type: cache
+      storage_configuration/disks/shared_s3_cache/disk: shared_s3
+      storage_configuration/disks/shared_s3_cache/skip_access_check: "1"
+      storage_configuration/disks/shared_s3_cache/path: /var/lib/clickhouse/filesystem_caches/shared_s3/
+      storage_configuration/disks/shared_s3_cache/max_size: "268435456"
+      storage_configuration/policies/shared_storage/volumes/main/disk: shared_s3_cache
+  templates:
+    serviceTemplates:
+      - name: endpoint
+        generateName: clickhouse-reader
+        spec:
+          type: ClusterIP
+          selector:
+            swmr-serving: "yes"
+          ports:
+            - {name: http, port: 8123}
+            - {name: tcp, port: 9000}
+    podTemplates:
+      - name: server
+        spec:
+          serviceAccountName: clickhouse-reader
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 120
+          volumes:
+            - name: admission
+              downwardAPI:
+                items:
+                  - path: serving
+                    fieldRef:
+                      fieldPath: metadata.labels['swmr-serving']
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels: {clickhouse.altinity.com/chi: reader}
+          containers:
+            - name: clickhouse
+              image: clickhouse/clickhouse-server:26.11.17.11
+              volumeMounts:
+                - name: admission
+                  mountPath: /var/lib/clickhouse/user_files/swmr-probe
+                  readOnly: true
+              # Unadmitted pods must boot so Goose can reach their direct host Services.
+              readinessProbe:
+                exec:
+                  command:
+                    - /usr/bin/clickhouse
+                    - client
+                    - --host=127.0.0.1
+                    - --query
+                    - >-
+                      SELECT throwIf(count() = 0, 'Reader watermark is stale')
+                      FROM merge(REGEXP('^(system|swmr)$'), '^(one|ready)$')
+                      WHERE _table = if(
+                        (SELECT countIf(trimBoth(flag) = 'yes')
+                         FROM file('swmr-probe/serving', RawBLOB, 'flag String')) > 0,
+                        'ready', 'one')
+                periodSeconds: 10
+                timeoutSeconds: 5
+                failureThreshold: 2
+              ports:
+                - {name: metrics, containerPort: 9363}
+              resources:
+                requests: {cpu: 250m, memory: 512Mi}
+                limits: {cpu: "2", memory: 2Gi}
+    volumeClaimTemplates:
+      - name: local-data
+        reclaimPolicy: Retain
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests: {storage: 2Gi}

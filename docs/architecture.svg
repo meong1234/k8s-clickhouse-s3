@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="368" viewBox="0 0 880 368" role="img" aria-labelledby="title description">
+  <title id="title">ClickHouse single-writer, multiple-reader infrastructure</title>
+  <desc id="description">The clickhouse-writer Service routes ingestion to one ClickHouse writer. The clickhouse-reader Service routes each reporting connection to one of two ClickHouse readers. Each host keeps its SQL catalog on its own local PVC. Each reader also has its own local read cache. All three use the s3_plain_rewritable disk on the same Silo prefix. The writer can read and write, and the readers have read-only access.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#526674"/>
+    </marker>
+    <g id="volume" fill="#fff" stroke="#5c7180" stroke-width="1.4" stroke-linejoin="round">
+      <path d="M1 4 V15 C1 20 21 20 21 15 V4"/>
+      <ellipse cx="11" cy="4" rx="10" ry="3.5"/>
+      <path d="M1 10 C1 15 21 15 21 10" fill="none"/>
+    </g>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #172d3b }
+      .service-name, .prefix { font: 15px "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+      .service-kind, .access { font-size: 14px; fill: #475e6c }
+      .host { font-size: 18px; font-weight: 650 }
+      .disk { font-size: 14px; fill: #38505f }
+      .wire { fill: none; stroke: #526674; stroke-width: 1.6; stroke-linejoin: round; marker-end: url(#arrow) }
+    </style>
+  </defs>
+
+  <rect width="880" height="368" fill="#fff"/>
+
+  <!-- Kubernetes Services. The reader Service branches once per backend. -->
+  <g text-anchor="middle">
+    <text x="150" y="28" class="service-kind">Ingestion Service</text>
+    <text x="585" y="28" class="service-kind">Reporting Service</text>
+    <g fill="#f4f6f7" stroke="#b9c5cc">
+      <rect x="37" y="39" width="226" height="35" rx="5"/>
+      <rect x="472" y="39" width="226" height="35" rx="5"/>
+    </g>
+    <text x="150" y="62" class="service-name">clickhouse-writer</text>
+    <text x="585" y="62" class="service-name">clickhouse-reader</text>
+  </g>
+  <path class="wire" d="M150 74 V130"/>
+  <path d="M585 74 V100" fill="none" stroke="#526674" stroke-width="1.6"/>
+  <path class="wire" d="M585 100 H440 V130"/>
+  <path class="wire" d="M585 100 H730 V130"/>
+
+  <!-- One host and one private catalog volume in each column. -->
+  <g id="hosts">
+    <g transform="translate(32 133)">
+      <rect width="236" height="86" rx="6" fill="#fff" stroke="#a1b1bb"/>
+      <text x="18" y="31" class="host">ClickHouse writer</text>
+      <path d="M0 44 H236" stroke="#dce3e6"/>
+      <use href="#volume" x="18" y="56"/>
+      <text x="49" y="71" class="disk">Local PVC · SQL catalog</text>
+    </g>
+    <g transform="translate(322 133)">
+      <rect width="236" height="86" rx="6" fill="#fff" stroke="#a1b1bb"/>
+      <text x="18" y="31" class="host">ClickHouse reader 0</text>
+      <path d="M0 44 H236" stroke="#dce3e6"/>
+      <use href="#volume" x="18" y="56"/>
+      <text x="49" y="71" class="disk">Local PVC · catalog + cache</text>
+    </g>
+    <g transform="translate(612 133)">
+      <rect width="236" height="86" rx="6" fill="#fff" stroke="#a1b1bb"/>
+      <text x="18" y="31" class="host">ClickHouse reader 1</text>
+      <path d="M0 44 H236" stroke="#dce3e6"/>
+      <use href="#volume" x="18" y="56"/>
+      <text x="49" y="71" class="disk">Local PVC · catalog + cache</text>
+    </g>
+  </g>
+
+  <!-- These arrows describe S3 access initiated by each host. -->
+  <path class="wire" d="M150 219 V278"/>
+  <path class="wire" d="M440 219 V278"/>
+  <path class="wire" d="M730 219 V278"/>
+  <g class="access">
+    <text x="161" y="251">Read / write</text>
+    <text x="451" y="251">Read only</text>
+    <text x="741" y="251">Read only</text>
+  </g>
+  <rect x="32" y="281" width="816" height="72" rx="6" fill="#edf5f3" stroke="#79a59a"/>
+  <g transform="translate(52 300)" fill="none" stroke="#386b60" stroke-width="1.7" stroke-linejoin="round">
+    <ellipse cx="15" cy="5" rx="14" ry="4"/>
+    <path d="M1 5 L4.5 27 C5 32 25 32 25.5 27 L29 5"/>
+  </g>
+  <text x="100" y="311" class="host">Shared S3 storage · Silo</text>
+  <text x="100" y="336" class="disk">Part P · shared by both readers</text>
+  <g text-anchor="end">
+    <text x="828" y="311" class="prefix">s3://clickhouse/data/</text>
+    <text x="828" y="336" class="disk">s3_plain_rewritable</text>
+  </g>
+</svg>

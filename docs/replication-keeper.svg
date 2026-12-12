@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="348" viewBox="0 0 880 348" role="img" aria-labelledby="title description">
+  <title id="title">One ClickHouse shard with two writable replicas and three Keeper members</title>
+  <desc id="description">Clients can insert into or query either replica. For an insert on A, B fetches the new part from A and keeps its own copy on local disk. Both replicas use the same Keeper quorum for replication metadata. Two of three Keeper members form a majority.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#526674"/>
+    </marker>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #172d3b }
+      .heading { font-size: 18px; font-weight: 650 }
+      .label { font-size: 15px }
+      .detail { font-size: 14px; fill: #38505f }
+      .line { fill: none; stroke: #526674; stroke-width: 1.6 }
+    </style>
+  </defs>
+  <rect width="880" height="348" fill="#fff"/>
+  <rect x="287" y="15" width="306" height="36" rx="5" fill="#f4f6f7" stroke="#b9c5cc"/>
+  <text x="440" y="38" text-anchor="middle" class="label">Clients · INSERT or SELECT</text>
+  <g class="line">
+    <path d="M440 51 V72"/>
+    <path d="M440 72 H160 V103" marker-end="url(#arrow)"/>
+    <path d="M440 72 H720 V103" marker-end="url(#arrow)"/>
+  </g>
+
+  <g fill="#fff" stroke="#a1b1bb">
+    <rect x="32" y="106" width="256" height="82" rx="6"/>
+    <rect x="592" y="106" width="256" height="82" rx="6"/>
+  </g>
+  <g class="heading">
+    <text x="50" y="136">ClickHouse replica A</text>
+    <text x="610" y="136">ClickHouse replica B</text>
+  </g>
+  <path d="M32 149 H288 M592 149 H848" stroke="#dce3e6"/>
+  <g class="detail">
+    <text x="50" y="174">Local disk · Part P</text>
+    <text x="610" y="174">Local disk · Part P</text>
+    <text x="440" y="137" text-anchor="middle">B fetches a copy of P from A</text>
+  </g>
+  <path d="M289 151 H588" class="line" marker-end="url(#arrow)"/>
+  <g class="line" stroke-dasharray="5 4">
+    <path d="M160 188 V251"/>
+    <path d="M720 188 V251"/>
+  </g>
+  <g class="detail" text-anchor="middle">
+    <text x="440" y="225">Replication log and replica state</text>
+  </g>
+
+  <rect x="32" y="251" width="816" height="76" rx="6" fill="#edf5f3" stroke="#79a59a"/>
+  <text x="52" y="281" class="heading">ClickHouse Keeper</text>
+  <text x="52" y="305" class="detail">2 of 3 members form a quorum</text>
+  <g fill="#fff" stroke="#a9c7bf">
+    <rect x="394" y="271" width="132" height="36" rx="5"/>
+    <rect x="544" y="271" width="132" height="36" rx="5"/>
+    <rect x="694" y="271" width="132" height="36" rx="5"/>
+  </g>
+  <g class="label" text-anchor="middle">
+    <text x="460" y="294">Keeper 1</text>
+    <text x="610" y="294">Keeper 2</text>
+    <text x="760" y="294">Keeper 3</text>
+  </g>
+</svg>

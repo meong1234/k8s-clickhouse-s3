@@ -1,0 +1,69 @@
+apiVersion: clickhouse.altinity.com/v1
+kind: ClickHouseInstallation
+metadata:
+  name: writer
+  labels:
+    clickhouse-role: writer
+spec:
+  defaults:
+    templates:
+      serviceTemplate: endpoint
+      podTemplate: server
+      dataVolumeClaimTemplate: local-data
+  configuration:
+    clusters:
+      - name: local
+        schemaPolicy: {replica: None, shard: None}
+        layout: {shardsCount: 1, replicasCount: 1}
+    users:
+      bootstrap/password:
+        valueFrom:
+          secretKeyRef: {name: sql-bootstrap, key: password}
+      bootstrap/networks/ip: "::/0"
+      bootstrap/access_management: "1"
+    settings:
+      timezone: UTC
+      merge_tree/storage_policy: default
+      max_server_memory_usage_to_ram_ratio: "0.80"
+      prometheus/endpoint: /metrics
+      prometheus/port: "9363"
+      prometheus/metrics: "true"
+      prometheus/events: "true"
+      prometheus/asynchronous_metrics: "true"
+      storage_configuration/disks/shared_s3/type: s3_plain_rewritable
+      storage_configuration/disks/shared_s3/region: us-east-1
+      storage_configuration/disks/shared_s3/use_environment_credentials: "1"
+      storage_configuration/disks/shared_s3/enable_hard_links: "1"
+      storage_configuration/disks/shared_s3/metadata_snapshot_enabled: "1"
+      storage_configuration/disks/shared_s3/metadata_snapshot_write_delay_ms: "1000"
+      storage_configuration/policies/shared_storage/volumes/main/disk: shared_s3
+  templates:
+    serviceTemplates:
+      - name: endpoint
+        generateName: clickhouse-writer
+        spec:
+          type: ClusterIP
+          ports:
+            - {name: http, port: 8123}
+            - {name: tcp, port: 9000}
+    podTemplates:
+      - name: server
+        spec:
+          serviceAccountName: clickhouse-writer
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 120
+          containers:
+            - name: clickhouse
+              image: clickhouse/clickhouse-server:26.11.17.11
+              ports:
+                - {name: metrics, containerPort: 9363}
+              resources:
+                requests: {cpu: 250m, memory: 512Mi}
+                limits: {cpu: "2", memory: 2Gi}
+    volumeClaimTemplates:
+      - name: local-data
+        reclaimPolicy: Retain
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests: {storage: 2Gi}

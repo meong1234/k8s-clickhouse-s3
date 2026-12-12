@@ -1,0 +1,36 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: portfolio-close
+  labels: {local-resource: close-job}
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 900
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - name: sql
+          configMap: {name: close-sql}
+      containers:
+        - name: close
+          image: clickhouse/clickhouse-server:26.11.17.11
+          volumeMounts:
+            - {name: sql, mountPath: /close, readOnly: true}
+          env:
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: sql-close, key: password}
+          command:
+            - bash
+            - -euc
+            - |
+              run=$(cat /proc/sys/kernel/random/uuid)
+              echo "Building close $run from $BUSINESS_DATE"
+              clickhouse-client --host clickhouse-writer --user portfolio_close \
+                --param_run="$run" --param_start_date="$BUSINESS_DATE" --param_end_date="${END_DATE:-$BUSINESS_DATE}" \
+                --param_cutoff="${KNOWN_AT:-$(date -u '+%Y-%m-%d %H:%M:%S')}" --param_reason="$REASON" \
+                --queries-file /close/build.sql
+              echo "Published run $run"
